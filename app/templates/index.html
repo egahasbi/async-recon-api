@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Async Reconciliation Engine — Console</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <div class="max-w-6xl mx-auto px-4 py-8">
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-6 mb-8">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-white">Async Reconciliation Engine</h1>
+        <p class="text-sm text-slate-400 mt-1">
+          FastAPI + Pydantic v2 + SQLAlchemy 2.0 Async + Bounded Background Worker
+        </p>
+      </div>
+      <div class="flex items-center gap-3">
+        <a href="/docs" target="_blank" class="px-3 py-2 text-sm font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          OpenAPI /docs
+        </a>
+        <button id="demoBtn" class="px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow transition">
+          Run 5,000-Row Demo
+        </button>
+      </div>
+    </header>
+
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">Quick Demo Generator</h2>
+        <div class="flex flex-wrap items-end gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Records</label>
+            <input id="demoCount" type="number" value="5000" min="100" max="50000" class="w-28 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Tolerance (cents)</label>
+            <input id="demoTolerance" type="number" value="5" min="0" class="w-28 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
+          </div>
+          <button id="demoRunCustomBtn" class="px-4 py-1.5 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition">
+            Generate & Reconcile
+          </button>
+        </div>
+      </div>
+
+      <form id="uploadForm" class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">Upload CSV Batches</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Source CSV (reference_id,amount_cents)</label>
+            <input id="sourceFile" type="file" accept=".csv" required class="block w-full text-xs text-slate-300 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-slate-800 file:text-slate-200" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Target CSV (reference_id,amount_cents)</label>
+            <input id="targetFile" type="file" accept=".csv" required class="block w-full text-xs text-slate-300 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-slate-800 file:text-slate-200" />
+          </div>
+        </div>
+        <button type="submit" class="px-4 py-1.5 text-sm font-medium rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition">
+          Upload & Reconcile
+        </button>
+      </form>
+    </section>
+
+    <section id="jobPanel" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-6 mb-8">
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+        <div>
+          <span class="text-xs uppercase tracking-wider text-slate-400">Active Job</span>
+          <div class="flex items-center gap-3 mt-1">
+            <code id="jobIdText" class="text-sm text-indigo-300 font-mono"></code>
+            <span id="jobStatusBadge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-800 text-slate-200">QUEUED</span>
+          </div>
+        </div>
+        <a id="exportLink" href="#" class="hidden px-3 py-1.5 text-sm font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 transition">
+          Download CSV Report
+        </a>
+      </div>
+
+      <div class="w-full bg-slate-950 rounded-full h-2.5 mb-6 overflow-hidden border border-slate-800">
+        <div id="progressBar" class="bg-indigo-500 h-2.5 transition-all duration-200" style="width: 0%"></div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">Matched</div>
+          <div id="statMatched" class="text-xl font-bold text-emerald-400 mt-1">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">Mismatches</div>
+          <div id="statMismatch" class="text-xl font-bold text-amber-400 mt-1">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">Missing</div>
+          <div id="statMissing" class="text-xl font-bold text-rose-400 mt-1">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">Duplicates</div>
+          <div id="statDuplicate" class="text-xl font-bold text-purple-400 mt-1">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">Discrepancy ($)</div>
+          <div id="statDelta" class="text-xl font-bold text-slate-100 mt-1">-</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+          <div class="text-xs text-slate-400">Duration</div>
+          <div id="statDuration" class="text-xl font-bold text-sky-400 mt-1">-</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="discrepancySection" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-6">
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+        <h2 class="text-lg font-semibold text-white">Discrepancies</h2>
+        <select id="typeFilter" class="px-3 py-1.5 text-sm rounded-lg bg-slate-950 border border-slate-700 text-slate-200">
+          <option value="">All Types</option>
+          <option value="AMOUNT_MISMATCH">AMOUNT_MISMATCH</option>
+          <option value="MISSING_IN_TARGET">MISSING_IN_TARGET</option>
+          <option value="MISSING_IN_SOURCE">MISSING_IN_SOURCE</option>
+          <option value="DUPLICATE_IN_SOURCE">DUPLICATE_IN_SOURCE</option>
+          <option value="DUPLICATE_IN_TARGET">DUPLICATE_IN_TARGET</option>
+        </select>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 pr-4">Reference ID</th>
+              <th class="py-2 pr-4">Type</th>
+              <th class="py-2 pr-4">Source (¢)</th>
+              <th class="py-2 pr-4">Target (¢)</th>
+              <th class="py-2 pr-4">Delta (¢)</th>
+              <th class="py-2">Details</th>
+            </tr>
+          </thead>
+          <tbody id="discrepancyBody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let currentJobId = null;
+    let eventSource = null;
+
+    const jobPanel = document.getElementById("jobPanel");
+    const discrepancySection = document.getElementById("discrepancySection");
+    const jobIdText = document.getElementById("jobIdText");
+    const jobStatusBadge = document.getElementById("jobStatusBadge");
+    const progressBar = document.getElementById("progressBar");
+    const exportLink = document.getElementById("exportLink");
+    const typeFilter = document.getElementById("typeFilter");
+
+    function startTracking(jobId) {
+      currentJobId = jobId;
+      jobPanel.classList.remove("hidden");
+      discrepancySection.classList.add("hidden");
+      exportLink.classList.add("hidden");
+      jobIdText.textContent = jobId;
+      progressBar.style.width = "0%";
+      jobStatusBadge.textContent = "QUEUED";
+
+      if (eventSource) eventSource.close();
+      eventSource = new EventSource(`/api/v1/reconciliations/${jobId}/stream`);
+      eventSource.onmessage = async (event) => {
+        const data = JSON.parse(event.data);
+        jobStatusBadge.textContent = data.status;
+        if (typeof data.progress_pct === "number") {
+          progressBar.style.width = `${data.progress_pct}%`;
+        }
+        if (data.status === "COMPLETED" || data.status === "FAILED") {
+          eventSource.close();
+          await refreshJob(jobId);
+          await loadDiscrepancies(jobId);
+        }
+      };
+    }
+
+    async function refreshJob(jobId) {
+      const res = await fetch(`/api/v1/reconciliations/${jobId}`);
+      const job = await res.json();
+      jobStatusBadge.textContent = job.status;
+      progressBar.style.width = `${job.progress_pct}%`;
+      document.getElementById("statMatched").textContent = job.summary.matched_count.toLocaleString();
+      document.getElementById("statMismatch").textContent = job.summary.mismatch_count.toLocaleString();
+      document.getElementById("statMissing").textContent = job.summary.missing_count.toLocaleString();
+      document.getElementById("statDuplicate").textContent = job.summary.duplicate_count.toLocaleString();
+      document.getElementById("statDelta").textContent = `$${(job.summary.total_discrepancy_cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
+      document.getElementById("statDuration").textContent = job.summary.duration_ms != null ? `${job.summary.duration_ms} ms` : "-";
+      if (job.status === "COMPLETED") {
+        exportLink.href = `/api/v1/reconciliations/${jobId}/export.csv`;
+        exportLink.classList.remove("hidden");
+      }
+    }
+
+    async function loadDiscrepancies(jobId) {
+      const filter = typeFilter.value ? `&discrepancy_type=${encodeURIComponent(typeFilter.value)}` : "";
+      const res = await fetch(`/api/v1/reconciliations/${jobId}/discrepancies?limit=50${filter}`);
+      const data = await res.json();
+      const tbody = document.getElementById("discrepancyBody");
+      tbody.innerHTML = data.items.map(item => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-2 pr-4 font-mono text-xs text-slate-200">${item.reference_id}</td>
+          <td class="py-2 pr-4 text-xs font-semibold text-amber-300">${item.discrepancy_type}</td>
+          <td class="py-2 pr-4 text-xs">${item.source_amount_cents ?? "-"}</td>
+          <td class="py-2 pr-4 text-xs">${item.target_amount_cents ?? "-"}</td>
+          <td class="py-2 pr-4 text-xs font-mono">${item.delta_cents}</td>
+          <td class="py-2 text-xs text-slate-400">${item.details ?? ""}</td>
+        </tr>
+      `).join("");
+      discrepancySection.classList.remove("hidden");
+    }
+
+    async function runDemo(recordCount, toleranceCents) {
+      const res = await fetch("/api/v1/demo/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ record_count: recordCount, tolerance_cents: toleranceCents }),
+      });
+      const data = await res.json();
+      startTracking(data.job_id);
+    }
+
+    document.getElementById("demoBtn").addEventListener("click", () => runDemo(5000, 5));
+    document.getElementById("demoRunCustomBtn").addEventListener("click", () => {
+      const count = parseInt(document.getElementById("demoCount").value, 10) || 5000;
+      const tol = parseInt(document.getElementById("demoTolerance").value, 10) || 0;
+      runDemo(count, tol);
+    });
+
+    document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const formData = new FormData();
+      formData.append("source_file", document.getElementById("sourceFile").files[0]);
+      formData.append("target_file", document.getElementById("targetFile").files[0]);
+      const res = await fetch("/api/v1/reconciliations/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      startTracking(data.job_id);
+    });
+
+    typeFilter.addEventListener("change", () => {
+      if (currentJobId) loadDiscrepancies(currentJobId);
+    });
+  </script>
+</body>
+</html>
