@@ -54,6 +54,12 @@ uvicorn app.main:app --reload
 docker compose up --build
 ```
 
+## Live Demo & Screenshots
+
+- **Live Demo:** _Add deployed URL here (e.g. Render / Railway / Fly.io)_
+- **Console UI (`/`):** _Add screenshot of the Reconciliation Console showing live SSE progress & discrepancy table_
+- **Swagger UI (`/docs`):** _Add screenshot of OpenAPI endpoints_
+
 ## 2-Minute Interactive Demo
 
 1. Open **`http://localhost:8000/`** for the **Reconciliation Console** (or **`http://localhost:8000/docs`** for Swagger/OpenAPI).
