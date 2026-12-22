@@ -56,9 +56,10 @@ docker compose up --build
 
 ## Live Demo & Screenshots
 
-- **Live Demo:** _Add deployed URL here (e.g. Render / Railway / Fly.io)_
-- **Console UI (`/`):** _Add screenshot of the Reconciliation Console showing live SSE progress & discrepancy table_
-- **Swagger UI (`/docs`):** _Add screenshot of OpenAPI endpoints_
+- **Reconciliation Console:** https://async-recon.ehrdev.my.id
+- **API docs (Swagger UI):** https://async-recon.ehrdev.my.id/docs
+
+![Reconciliation Console after a finished run, with result counts and the discrepancy table](docs/console.webp)
 
 ## 2-Minute Interactive Demo
 
