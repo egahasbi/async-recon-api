@@ -1,16 +1,25 @@
-# Async Transaction & Invoice Reconciliation Engine (`async-recon-api`)
+# Async Transaction & Invoice Reconciliation Engine
 
-A production-grade, Python-first **Async Transaction & Invoice Reconciliation Engine** built with **FastAPI**, **Pydantic v2**, **SQLAlchemy 2.0 (async)**, and a bounded `asyncio` background worker pipeline.
+Compares a list of orders with a list of payments and shows what does not add up: missing records, wrong amounts, and duplicates.
 
-## Problem Statement
+**[Try the live demo](https://async-recon.ehrdev.my.id)** · [API docs](https://async-recon.ehrdev.my.id/docs)
 
-Financial teams routinely reconcile CRM/ERP orders against payment gateway settlements (Stripe, Adyen, bank statements). Naive synchronous batch endpoints block the web worker thread during large diffs, time out under load, risk duplicate processing on client retries, and buffer entire CSV exports in memory.
+![Reconciliation console after a finished run, with result counts and the discrepancy table](docs/console.webp)
 
-`async-recon-api` solves this with:
-- **Immediate `202 Accepted` ingestion** (JSON or multipart CSV) with **DB-enforced `idempotency_key` deduplication**.
-- **Bounded `asyncio` worker pool** (`asyncio.Semaphore`) with **chunked cooperative yielding** (`await asyncio.sleep(0)`) so `/health` and API traffic remain responsive.
-- **Real-time Server-Sent Events (SSE)** progress streaming (`/stream`) and **streaming CSV export** (`/export.csv`).
-- **Zero-config local startup** (`sqlite+aiosqlite`) and **production PostgreSQL 16** support via Docker Compose.
+## The problem
+
+Finance teams regularly check orders in a CRM or ERP against payments from a gateway or bank. If an API does that work inside a single request, a large file can block other users, time out, or be processed twice when someone retries.
+
+## How it works
+
+| Need | What the service does |
+|---|---|
+| Large files should not block other users | Accepts the job right away (`202 Accepted`) and works through it in small chunks in the background |
+| A retry should not create a second job | Enforces a unique `idempotency_key` in the database |
+| Users want to see progress | Streams live progress to the browser with Server-Sent Events |
+| Reports can be large | Streams the CSV export instead of building it in memory |
+
+Built with Python, FastAPI, Pydantic v2 and async SQLAlchemy 2.0. It runs on SQLite with no setup, or on PostgreSQL 16 with Docker Compose.
 
 ## Architecture
 
@@ -54,18 +63,13 @@ uvicorn app.main:app --reload
 docker compose up --build
 ```
 
-## Live Demo & Screenshots
+## Try it in 2 minutes
 
-- **Reconciliation Console:** https://async-recon.ehrdev.my.id
-- **API docs (Swagger UI):** https://async-recon.ehrdev.my.id/docs
+Use the [live demo](https://async-recon.ehrdev.my.id), or `http://localhost:8000` if you run it locally.
 
-![Reconciliation Console after a finished run, with result counts and the discrepancy table](docs/console.webp)
-
-## 2-Minute Interactive Demo
-
-1. Open **`http://localhost:8000/`** for the **Reconciliation Console** (or **`http://localhost:8000/docs`** for Swagger/OpenAPI).
-2. Click **Run 5,000-Row Demo** to generate a synthetic CRM vs settlement batch with injected mismatches, missing records, and duplicates.
-3. Watch live SSE progress, inspect filtered discrepancies, and click **Download CSV Report** to stream the export.
+1. Click **Run 5,000-Row Demo**. It creates sample orders and payments with mistakes added on purpose.
+2. Watch the progress bar, then filter the results by type.
+3. Click **Download CSV Report** to export them.
 
 ## Quality Gates & Benchmark
 
@@ -86,5 +90,7 @@ python -m scripts.benchmark
   - Sync naive baseline: `2.51 ms` (`3,986,287 rows/sec`)
   - Chunked async engine: `9.31 ms` (`1,074,379 rows/sec`)
   - Event-loop `GET /health` during `20,000`-row background job (`387` probes): **`p50=1.02 ms`, `p95=1.74 ms`**
+
+The chunked engine is slower than a plain loop on purpose. It pauses between chunks so the API keeps answering other requests while a job runs.
 
 See [docs/ARCHITECTURE_TRADEOFFS.md](docs/ARCHITECTURE_TRADEOFFS.md) for detailed engineering trade-offs.
